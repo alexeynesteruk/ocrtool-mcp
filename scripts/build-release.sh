@@ -76,6 +76,7 @@ else
 fi
 
 cp "$BINARY_PATH" "$UNIVERSAL_PATH"
+python3 test/python/test_mcp_stdio.py "$UNIVERSAL_PATH"
 
 tar -czf "$ARCHIVE_PATH" -C "$OUTPUT_DIR" "$UNIVERSAL_NAME"
 
