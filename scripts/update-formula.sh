@@ -26,6 +26,8 @@ UNIVERSAL_NAME="${APP_NAME}-v${VERSION}-universal"
 FORMULA_PATH="${ROOT_DIR}/Formula/${APP_NAME}.rb"
 
 cat > "$FORMULA_PATH" <<EOF
+require "json"
+
 class OcrtoolMcp < Formula
   desc "macOS native OCR MCP server powered by the Vision framework"
   homepage "https://github.com/ihugang/ocrtool-mcp"
@@ -40,7 +42,16 @@ class OcrtoolMcp < Formula
   end
 
   test do
-    assert_match "OCRToolMCP Help", shell_output("#{bin}/ocrtool-mcp --help")
+    input = <<~JSON
+      {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"homebrew-test","version":"1.0"}}}
+      {"jsonrpc":"2.0","method":"notifications/initialized"}
+      {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+    JSON
+    responses = pipe_output("#{bin}/ocrtool-mcp", input, 0).lines.map { |line| JSON.parse(line) }
+    tool_names = responses.last.fetch("result").fetch("tools").map { |tool| tool.fetch("name") }
+
+    assert_equal 2, responses.length
+    assert_includes tool_names, "ocr_extract_text"
   end
 end
 EOF

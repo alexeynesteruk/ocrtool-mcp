@@ -19,7 +19,7 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "16"
+          xcode-version: latest-stable
 
       - name: Show toolchain
         run: |
@@ -65,7 +65,9 @@ jobs:
         run: ./scripts/build-release.sh ${{ steps.get_version.outputs.VERSION }}
 
       - name: Test packaged binary
-        run: ./release/ocrtool-mcp-v${{ steps.get_version.outputs.VERSION }}-universal --help
+        run: |
+          ./release/ocrtool-mcp-v${{ steps.get_version.outputs.VERSION }}-universal --help
+          python3 test/python/test_mcp_stdio.py ./release/ocrtool-mcp-v${{ steps.get_version.outputs.VERSION }}-universal
 
       - name: Generate release notes
         id: release_notes

@@ -552,6 +552,14 @@ for line in lines:
 2. 重启 Claude Desktop 应用
 3. 查看日志文件（如果有）确认错误信息
 
+如果客户端提示连接超时，请检查当前安装的二进制文件：
+
+```bash
+ocrtool-mcp --help
+```
+
+当前版本会显示 `Tool: ocr_extract_text`。v1.0.0 使用旧的 `ocr_text` 请求方式，并且会向 stdout 输出启动提示，因此无法连接现代 MCP 客户端。请升级到最新版本，然后重启客户端。
+
 ### 问题 3：识别结果为空
 
 **解决方案**：

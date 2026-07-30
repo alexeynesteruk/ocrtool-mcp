@@ -553,6 +553,14 @@ for line in lines:
 2. Restart Claude Desktop application
 3. Check log files (if available) for error messages
 
+If the client reports a connection timeout, verify the installed binary:
+
+```bash
+ocrtool-mcp --help
+```
+
+Current releases show `Tool: ocr_extract_text`. Version 1.0.0 used the legacy `ocr_text` request method and printed a startup banner to stdout, so it cannot connect to current MCP clients. Upgrade to the latest release, then restart the client.
+
 ### Issue 3: Empty Recognition Results
 
 **Solution**:
