@@ -82,6 +82,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Executable-level stdio smoke coverage for MCP initialization and tool discovery.
+- CI and release checks that validate packaged binaries through the real MCP lifecycle.
+
+### Changed
+- Homebrew formula tests now parse every stdout response as JSON and require the `ocr_extract_text` tool.
+- Troubleshooting guidance now explains how to identify and replace the legacy v1.0.0 binary.
+
 [1.0.3]: https://github.com/ihugang/ocrtool-mcp/releases/tag/v1.0.3
 [1.0.4]: https://github.com/ihugang/ocrtool-mcp/releases/tag/v1.0.4
 [1.0.5]: https://github.com/ihugang/ocrtool-mcp/releases/tag/v1.0.5
