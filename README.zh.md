@@ -558,7 +558,7 @@ for line in lines:
 ocrtool-mcp --help
 ```
 
-当前版本会显示 `Tool: ocr_extract_text`。v1.0.0 使用旧的 `ocr_text` 请求方式，并且会向 stdout 输出启动提示，因此无法连接现代 MCP 客户端。请升级到 v1.0.6 或更高版本，然后重启客户端。
+当前版本会显示 `Tool: ocr_extract_text`。v1.0.0 使用旧的 `ocr_text` 请求方式，并且会向 stdout 输出启动提示，因此无法连接现代 MCP 客户端。请升级到最新版本，然后重启客户端。
 
 ### 问题 3：识别结果为空
 

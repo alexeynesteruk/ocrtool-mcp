@@ -559,7 +559,7 @@ If the client reports a connection timeout, verify the installed binary:
 ocrtool-mcp --help
 ```
 
-Current releases show `Tool: ocr_extract_text`. Version 1.0.0 used the legacy `ocr_text` request method and printed a startup banner to stdout, so it cannot connect to current MCP clients. Upgrade to v1.0.6 or later, then restart the client.
+Current releases show `Tool: ocr_extract_text`. Version 1.0.0 used the legacy `ocr_text` request method and printed a startup banner to stdout, so it cannot connect to current MCP clients. Upgrade to the latest release, then restart the client.
 
 ### Issue 3: Empty Recognition Results
 
