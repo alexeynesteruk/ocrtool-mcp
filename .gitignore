@@ -21,8 +21,15 @@ xcuserdata/
 *.log
 *.lock
 
+# Python
+__pycache__/
+*.py[cod]
+
 # MCP plugins cache (if any)
 .mcp_plugins/
 
 # Release artifacts
 release/
+
+# Never track a repository-root build artifact
+/ocrtool-mcp

@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2329
 
 set -euo pipefail
 
@@ -29,4 +30,45 @@ write_repo_version() {
   fi
 
   printf '%s\n' "$version" > "$VERSION_FILE"
+}
+
+normalize_repository_url() {
+  local repository="${1:-}"
+
+  if [[ -z "$repository" ]]; then
+    echo "Repository must not be empty" >&2
+    return 1
+  fi
+
+  repository="${repository%.git}"
+  case "$repository" in
+    http://*|https://*)
+      printf '%s\n' "$repository"
+      ;;
+    git@github.com:*)
+      printf 'https://github.com/%s\n' "${repository#git@github.com:}"
+      ;;
+    github.com/*)
+      printf 'https://%s\n' "$repository"
+      ;;
+    *)
+      printf 'https://github.com/%s\n' "$repository"
+      ;;
+  esac
+}
+
+read_release_repository() {
+  if [[ -n "${RELEASE_REPOSITORY:-}" ]]; then
+    normalize_repository_url "$RELEASE_REPOSITORY"
+    return
+  fi
+
+  if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
+    normalize_repository_url "$GITHUB_REPOSITORY"
+    return
+  fi
+
+  local origin_url
+  origin_url="$(git config --get remote.origin.url 2>/dev/null || true)"
+  normalize_repository_url "$origin_url"
 }

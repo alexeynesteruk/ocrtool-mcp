@@ -7,8 +7,9 @@ This guide explains how to sign and notarize ocrtool-mcp for distribution.
 For a complete automated build, sign, notarize, package, and formula-update workflow:
 
 ```bash
-# One command to rule them all
 VERSION="$(cat VERSION)"
+export SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+export KEYCHAIN_PROFILE="OCRTOOL_NOTARY"
 ./scripts/build-release.sh "$VERSION"
 
 # This will:
@@ -52,10 +53,13 @@ Use the provided script or the dedicated signing helper:
 
 ```bash
 # Sign the release binary
-./scripts/sign.sh
+./scripts/sign.sh \
+    .build/apple/Products/Release/ocrtool-mcp \
+    "Developer ID Application: Your Name (TEAMID)"
 
-# Or specify a custom path
-./scripts/sign.sh /path/to/ocrtool-mcp
+# Or provide the identity through the environment
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+    ./scripts/sign.sh /path/to/ocrtool-mcp
 ```
 
 ### Manual Signing
@@ -85,9 +89,9 @@ This is the most secure and convenient method - no need to expose passwords in s
 
 ```bash
 # Store credentials securely in Keychain
-xcrun notarytool store-credentials "AC_PASSWORD" \
+xcrun notarytool store-credentials "OCRTOOL_NOTARY" \
     --apple-id "your@email.com" \
-    --team-id "6X2HSWDZCR" \
+    --team-id "YOUR_TEAM_ID" \
     --password "xxxx-xxxx-xxxx-xxxx"
 
 # Verify profile was created
@@ -98,7 +102,8 @@ xcrun notarytool list-profiles
 
 ```bash
 # Create a signed binary first
-./scripts/sign.sh
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+    ./scripts/sign.sh .build/apple/Products/Release/ocrtool-mcp
 
 # Create ZIP for notarization
 cd .build/apple/Products/Release
@@ -107,7 +112,7 @@ cd -
 
 # Submit using keychain profile
 xcrun notarytool submit .build/apple/Products/Release/ocrtool-mcp.zip \
-    --keychain-profile "AC_PASSWORD" \
+    --keychain-profile "OCRTOOL_NOTARY" \
     --wait
 
 # Verify notarization
@@ -122,7 +127,8 @@ For CI/CD environments or automated workflows.
 
 ```bash
 # Create a signed binary first
-./scripts/sign.sh
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+    ./scripts/sign.sh .build/apple/Products/Release/ocrtool-mcp
 
 # Create ZIP for notarization
 cd .build/apple/Products/Release
@@ -134,7 +140,7 @@ cd -
 
 ```bash
 export APPLE_ID="your@email.com"
-export APPLE_TEAM_ID="6X2HSWDZCR"  # Your Team ID
+export APPLE_TEAM_ID="YOUR_TEAM_ID"
 export APPLE_APP_PASSWORD="xxxx-xxxx-xxxx-xxxx"  # App-Specific Password
 ```
 
@@ -186,6 +192,8 @@ To enable automatic signing in GitHub Actions, add these secrets to your reposit
 2. Add the following secrets:
    - `APPLE_CERTIFICATE_BASE64`: Base64-encoded P12 certificate
    - `APPLE_CERTIFICATE_PASSWORD`: P12 password
+   - `APPLE_SIGN_IDENTITY`: Developer ID Application identity
+   - `APPLE_KEYCHAIN_PROFILE`: Optional notarytool keychain profile
    - `APPLE_ID`: Your Apple ID email
    - `APPLE_TEAM_ID`: Your Team ID
    - `APPLE_APP_PASSWORD`: App-Specific Password
@@ -251,7 +259,9 @@ If you need to customize the workflow further, use this as a reference:
       -s -k actions build.keychain
 
 - name: Sign binary
-  run: ./scripts/sign.sh
+  env:
+    SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+  run: ./scripts/sign.sh .build/apple/Products/Release/ocrtool-mcp
 
 - name: Notarize
   env:
@@ -316,9 +326,9 @@ Here's the recommended workflow for creating a new release with signing and nota
 
 2. **Setup Keychain Profile** (recommended):
    ```bash
-   xcrun notarytool store-credentials "AC_PASSWORD" \
+   xcrun notarytool store-credentials "OCRTOOL_NOTARY" \
        --apple-id "your@email.com" \
-       --team-id "6X2HSWDZCR" \
+       --team-id "YOUR_TEAM_ID" \
        --password "xxxx-xxxx-xxxx-xxxx"
    ```
 
@@ -329,9 +339,12 @@ Here's the recommended workflow for creating a new release with signing and nota
 ```bash
 # Build, sign, and optionally notarize
 VERSION="$(cat VERSION)"
+export SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+export KEYCHAIN_PROFILE="OCRTOOL_NOTARY"
 ./scripts/build-release.sh "$VERSION"
 
-# The script will prompt you to notarize
+# The script signs when the identity is available and notarizes when
+# the selected keychain profile or complete Apple credentials are available.
 # Output will be in release/ directory
 ```
 
@@ -344,7 +357,8 @@ VERSION="$(cat VERSION)"
 swift build -c release --arch arm64 --arch x86_64
 
 # 2. Sign
-./scripts/sign.sh
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+    ./scripts/sign.sh .build/apple/Products/Release/ocrtool-mcp
 
 # 3. Package
 cd .build/apple/Products/Release
@@ -353,7 +367,7 @@ zip -r ocrtool-mcp.zip ocrtool-mcp
 
 # 4. Notarize
 cd -
-./scripts/notarize.sh .build/apple/Products/Release/ocrtool-mcp.zip AC_PASSWORD
+./scripts/notarize.sh .build/apple/Products/Release/ocrtool-mcp.zip OCRTOOL_NOTARY
 
 # 5. Verify
 spctl --assess --verbose .build/apple/Products/Release/ocrtool-mcp
@@ -395,8 +409,8 @@ grep "ocrtool-mcp-v${VERSION}-universal-macos.tar.gz" release/checksums.txt
 #    - Update version number
 #    - Update sha256 hash
 
-# 3. Commit and push to homebrew-ocrtool repository
-cd /opt/homebrew/Library/Taps/ihugang/homebrew-ocrtool
+# 3. Commit and push to your configured Homebrew tap repository
+cd /opt/homebrew/Library/Taps/<owner>/homebrew-<tap>
 git add Formula/ocrtool-mcp.rb
 git commit -m "Update ocrtool-mcp to v${VERSION}"
 git push

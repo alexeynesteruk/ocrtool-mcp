@@ -19,7 +19,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--image-path", help="Local image path")
     parser.add_argument("--url", help="Remote image URL")
     parser.add_argument("--base64-file", help="Path to a file containing base64 image data")
-    parser.add_argument("--lang", default="zh+en", help="OCR languages, e.g. zh+en")
+    parser.add_argument("--lang", default="en", help="OCR languages, e.g. en or en+ru")
     parser.add_argument(
         "--format",
         default="auto",
@@ -62,14 +62,6 @@ def resolve_binary(cli_value: Optional[str]) -> str:
     if env_value:
         candidates.append(Path(env_value).expanduser())
 
-    root = repo_root()
-    candidates.extend(
-        [
-            root / "ocrtool-mcp",
-            root / ".build" / "release" / "ocrtool-mcp",
-        ]
-    )
-
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
@@ -77,6 +69,11 @@ def resolve_binary(cli_value: Optional[str]) -> str:
     path_candidate = shutil.which("ocrtool-mcp")
     if path_candidate:
         return path_candidate
+
+    root = repo_root()
+    local_build = root / ".build" / "release" / "ocrtool-mcp"
+    if local_build.is_file():
+        return str(local_build)
 
     fail(
         "Unable to find ocrtool-mcp. Build it with `swift build -c release`, "

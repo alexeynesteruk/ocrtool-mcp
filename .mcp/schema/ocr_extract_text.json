@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ocr_extract_text input",
+  "type": "object",
+  "properties": {
+    "image_path": {
+      "type": "string",
+      "description": "Absolute or relative path to a local image"
+    },
+    "image": {
+      "type": "string",
+      "description": "Alias for image_path"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "description": "Public HTTPS image URL by default. HTTP and private destinations require explicit environment opt-ins."
+    },
+    "base64": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "Base64-encoded image bytes"
+    },
+    "lang": {
+      "type": "string",
+      "default": "en",
+      "examples": ["en", "ru", "en+ru"]
+    },
+    "enhanced": {
+      "type": "boolean",
+      "default": true
+    },
+    "format": {
+      "type": "string",
+      "enum": ["text", "markdown", "structured", "auto"],
+      "default": "auto"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "insertAsComment": { "type": "boolean", "default": false },
+        "language": { "type": "string", "default": "swift" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    { "required": ["image_path"] },
+    { "required": ["image"] },
+    { "required": ["url"] },
+    { "required": ["base64"] }
+  ],
+  "additionalProperties": false
+}

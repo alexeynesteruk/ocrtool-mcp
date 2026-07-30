@@ -30,9 +30,8 @@ The bundled script looks for `ocrtool-mcp` in this order:
 
 1. `--binary` argument
 2. `OCRTOOL_MCP_BIN` environment variable
-3. repo-local `./ocrtool-mcp`
+3. `ocrtool-mcp` from `PATH`
 4. repo-local `./.build/release/ocrtool-mcp`
-5. `ocrtool-mcp` from `PATH`
 
 If the binary is not available, tell the user to build or install it first.
 
@@ -78,7 +77,7 @@ python3 skill/ocr-workflow/scripts/run_ocr.py \
 - `--image-path <path>`: local image path
 - `--url <url>`: remote image URL
 - `--base64-file <path>`: read base64 payload from a file
-- `--lang <codes>`: OCR languages such as `zh+en`
+- `--lang <codes>`: OCR languages such as `en`, `ru`, or `en+ru`; default `en`
 - `--format <text|markdown|structured|auto>`: output format
 - `--insert-as-comment`: return comment-formatted output
 - `--comment-language <lang>`: comment style language when comment mode is enabled

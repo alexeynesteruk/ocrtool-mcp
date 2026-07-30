@@ -12,10 +12,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@v1.7.0
         with:
           xcode-version: latest-stable
 
@@ -27,8 +27,23 @@ jobs:
       - name: Check version consistency
         run: ./scripts/check-version-consistency.sh
 
-      - name: Run tests
-        run: swift test
+      - name: Check repository metadata
+        run: python3 test/python/test_metadata.py
+
+      - name: Install ShellCheck
+        run: brew list shellcheck >/dev/null 2>&1 || brew install shellcheck
+
+      - name: Check shell scripts
+        run: shellcheck -x scripts/*.sh
+
+      - name: Run Swift tests with warnings as errors
+        run: swift test -Xswiftc -warnings-as-errors
+
+      - name: Run Swift 6 compatibility tests
+        run: swift test -Xswiftc -swift-version -Xswiftc 6 -Xswiftc -warnings-as-errors
+
+      - name: Run skill tests
+        run: python3 test/python/test_skill_runner.py
 
       - name: Test MCP stdio lifecycle
         run: |
@@ -47,12 +62,3 @@ jobs:
         run: |
           ./release/ocrtool-mcp-vci-universal --help
           python3 test/python/test_mcp_stdio.py ./release/ocrtool-mcp-vci-universal
-
-      - name: Swift lint (if available)
-        continue-on-error: true
-        run: |
-          if command -v swiftlint &> /dev/null; then
-            swiftlint
-          else
-            echo "SwiftLint not installed, skipping"
-          fi

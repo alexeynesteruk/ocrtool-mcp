@@ -23,7 +23,6 @@ PINNED_FILES=(
   "README.zh.md"
   "docs/CODE_SIGNING.md"
   "Sources/OCRToolMCP/main.swift"
-  "test/python/rename_images_by_ocr.py"
 )
 
 for file in "${PINNED_FILES[@]}"; do

@@ -17,13 +17,18 @@
 #   - Usage: ./scripts/notarize.sh archive.zip
 #
 
-set -e
+set -euo pipefail
+
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+    echo "Usage: ./scripts/notarize.sh <archive-path> [keychain-profile]" >&2
+    exit 1
+fi
 
 ARCHIVE_PATH="$1"
-KEYCHAIN_PROFILE="${2}"  # Optional: keychain profile name
-APPLE_ID="${APPLE_ID}"
-APPLE_TEAM_ID="${APPLE_TEAM_ID:-6X2HSWDZCR}"
-APPLE_APP_PASSWORD="${APPLE_APP_PASSWORD}"
+KEYCHAIN_PROFILE="${2-}"
+APPLE_ID="${APPLE_ID-}"
+APPLE_TEAM_ID="${APPLE_TEAM_ID-}"
+APPLE_APP_PASSWORD="${APPLE_APP_PASSWORD-}"
 
 echo "🍎 Starting notarization process..."
 
@@ -45,7 +50,7 @@ if [ -n "$KEYCHAIN_PROFILE" ]; then
         --wait
 
 # Method 2: Use environment variables
-elif [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
+elif [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
     echo "🔐 Using environment variables"
     xcrun notarytool submit "$ARCHIVE_PATH" \
         --apple-id "$APPLE_ID" \
@@ -56,14 +61,15 @@ else
     echo "❌ Error: Either provide keychain profile or set environment variables"
     echo ""
     echo "Method 1 (Recommended):"
-    echo "  Setup: xcrun notarytool store-credentials \"AC_PASSWORD\" \\"
+    echo "  Setup: xcrun notarytool store-credentials \"OCRTOOL_NOTARY\" \\"
     echo "           --apple-id \"your@email.com\" \\"
-    echo "           --team-id \"6X2HSWDZCR\" \\"
+    echo "           --team-id \"YOUR_TEAM_ID\" \\"
     echo "           --password \"xxxx-xxxx-xxxx-xxxx\""
-    echo "  Usage: ./scripts/notarize.sh <archive> AC_PASSWORD"
+    echo "  Usage: ./scripts/notarize.sh <archive> OCRTOOL_NOTARY"
     echo ""
     echo "Method 2:"
     echo "  export APPLE_ID=\"your@email.com\""
+    echo "  export APPLE_TEAM_ID=\"YOUR_TEAM_ID\""
     echo "  export APPLE_APP_PASSWORD=\"xxxx-xxxx-xxxx-xxxx\""
     echo "  ./scripts/notarize.sh <archive>"
     echo ""

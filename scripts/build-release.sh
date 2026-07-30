@@ -8,11 +8,12 @@
 # Environment variables:
 #   APP_NAME               Default: ocrtool-mcp
 #   OUTPUT_DIR             Default: release
+#   RELEASE_REPOSITORY      GitHub repository URL or owner/name. Default: current workflow or origin repository.
 #   SIGN_IDENTITY          Developer ID identity. If empty, signing is skipped.
-#   NOTARIZE              auto | always | never   Default: auto
-#   KEYCHAIN_PROFILE       Default: AC_PASSWORD
+#   NOTARIZE               auto | always | never   Default: auto
+#   KEYCHAIN_PROFILE       Optional notarytool keychain profile.
 #   APPLE_ID               Optional fallback for notarization
-#   APPLE_TEAM_ID          Optional fallback for notarization
+#   APPLE_TEAM_ID          Required with APPLE_ID fallback
 #   APPLE_APP_PASSWORD     Optional fallback for notarization
 #   UPDATE_FORMULA         true | false           Default: true
 #   RUN_TESTS              true | false           Default: true
@@ -20,7 +21,7 @@
 
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$ROOT_DIR"
 
 source "$ROOT_DIR/scripts/version.sh"
@@ -29,11 +30,38 @@ VERSION_INPUT="${1:-${VERSION:-$(read_repo_version)}}"
 VERSION="${VERSION_INPUT#v}"
 
 APP_NAME="${APP_NAME:-ocrtool-mcp}"
-OUTPUT_DIR="${OUTPUT_DIR:-release}"
-SIGN_IDENTITY="${SIGN_IDENTITY-Developer ID Application: Hangzhou Gravity Cyberinfo Co.,Ltd (6X2HSWDZCR)}"
+OUTPUT_DIR_INPUT="${OUTPUT_DIR:-release}"
+if [[ "$OUTPUT_DIR_INPUT" == /* ]]; then
+  OUTPUT_DIR_CANDIDATE="$OUTPUT_DIR_INPUT"
+else
+  OUTPUT_DIR_CANDIDATE="${ROOT_DIR}/${OUTPUT_DIR_INPUT}"
+fi
+OUTPUT_DIR="$(python3 - "$OUTPUT_DIR_CANDIDATE" <<'PY'
+import os
+import sys
+
+print(os.path.realpath(sys.argv[1]))
+PY
+)"
+case "$OUTPUT_DIR" in
+  "$ROOT_DIR"/*) ;;
+  *)
+    echo "OUTPUT_DIR must resolve inside the repository: ${OUTPUT_DIR}" >&2
+    exit 1
+    ;;
+esac
+if [[ "$OUTPUT_DIR" == "$ROOT_DIR" || "$OUTPUT_DIR" == "/" ]]; then
+  echo "Refusing unsafe OUTPUT_DIR: ${OUTPUT_DIR}" >&2
+  exit 1
+fi
+
+RELEASE_REPOSITORY="$(read_release_repository)"
+SIGN_IDENTITY="${SIGN_IDENTITY-}"
 NOTARIZE_MODE="${NOTARIZE:-auto}"
-KEYCHAIN_PROFILE="${KEYCHAIN_PROFILE:-AC_PASSWORD}"
-APPLE_TEAM_ID="${APPLE_TEAM_ID:-6X2HSWDZCR}"
+KEYCHAIN_PROFILE="${KEYCHAIN_PROFILE-}"
+APPLE_ID="${APPLE_ID-}"
+APPLE_TEAM_ID="${APPLE_TEAM_ID-}"
+APPLE_APP_PASSWORD="${APPLE_APP_PASSWORD-}"
 UPDATE_FORMULA="${UPDATE_FORMULA:-true}"
 RUN_TESTS="${RUN_TESTS:-true}"
 
@@ -49,7 +77,7 @@ FORMULA_PATH="Formula/${APP_NAME}.rb"
 
 echo "Building ${APP_NAME} v${VERSION}"
 
-rm -rf .build/apple "$OUTPUT_DIR"
+rm -rf -- "$ROOT_DIR/.build/apple" "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR"
 
 if [[ "$RUN_TESTS" == "true" ]]; then
@@ -92,14 +120,27 @@ NOTARIZATION_PERFORMED="false"
 if [[ "$NOTARIZE_MODE" != "never" ]]; then
   SHOULD_NOTARIZE="false"
 
+  PROFILE_AVAILABLE="false"
+  ENV_CREDENTIALS_AVAILABLE="false"
+  if [[ -n "$KEYCHAIN_PROFILE" ]] && xcrun notarytool list-profiles 2>/dev/null | grep -Fq "$KEYCHAIN_PROFILE"; then
+    PROFILE_AVAILABLE="true"
+  fi
+  if [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_PASSWORD" ]]; then
+    ENV_CREDENTIALS_AVAILABLE="true"
+  fi
+
   if [[ "$NOTARIZE_MODE" == "always" ]]; then
-    SHOULD_NOTARIZE="true"
-  elif [[ "$SIGNING_PERFORMED" == "true" ]]; then
-    if xcrun notarytool list-profiles 2>/dev/null | grep -Fq "$KEYCHAIN_PROFILE"; then
-      SHOULD_NOTARIZE="true"
-    elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
-      SHOULD_NOTARIZE="true"
+    if [[ "$SIGNING_PERFORMED" != "true" ]]; then
+      echo "NOTARIZE=always requires a signed binary." >&2
+      exit 1
     fi
+    if [[ "$PROFILE_AVAILABLE" != "true" && "$ENV_CREDENTIALS_AVAILABLE" != "true" ]]; then
+      echo "NOTARIZE=always requires a keychain profile or complete Apple credentials." >&2
+      exit 1
+    fi
+    SHOULD_NOTARIZE="true"
+  elif [[ "$SIGNING_PERFORMED" == "true" && ( "$PROFILE_AVAILABLE" == "true" || "$ENV_CREDENTIALS_AVAILABLE" == "true" ) ]]; then
+    SHOULD_NOTARIZE="true"
   fi
 
   if [[ "$SHOULD_NOTARIZE" == "true" ]]; then
@@ -108,7 +149,7 @@ if [[ "$NOTARIZE_MODE" != "never" ]]; then
       zip -q -r "$ZIP_NAME" "$UNIVERSAL_NAME"
     )
 
-    if xcrun notarytool list-profiles 2>/dev/null | grep -Fq "$KEYCHAIN_PROFILE"; then
+    if [[ "$PROFILE_AVAILABLE" == "true" ]]; then
       xcrun notarytool submit "${OUTPUT_DIR}/${ZIP_NAME}" \
         --keychain-profile "$KEYCHAIN_PROFILE" \
         --wait
@@ -147,12 +188,12 @@ require "json"
 
 class OcrtoolMcp < Formula
   desc "macOS native OCR MCP server powered by the Vision framework"
-  homepage "https://github.com/ihugang/ocrtool-mcp"
-  url "https://github.com/ihugang/ocrtool-mcp/releases/download/v${VERSION}/${ARCHIVE_NAME}"
+  homepage "${RELEASE_REPOSITORY}"
+  url "${RELEASE_REPOSITORY}/releases/download/v${VERSION}/${ARCHIVE_NAME}"
   sha256 "${ARCHIVE_SHA}"
   license "MIT"
 
-  depends_on :macos
+  depends_on :macos => :monterey
 
   def install
     bin.install "${UNIVERSAL_NAME}" => "ocrtool-mcp"

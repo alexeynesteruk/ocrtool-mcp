@@ -21,6 +21,7 @@ fi
 VERSION="$(normalize_version "$1")"
 ARCHIVE_SHA="$2"
 APP_NAME="ocrtool-mcp"
+RELEASE_REPOSITORY="$(read_release_repository)"
 ARCHIVE_NAME="${APP_NAME}-v${VERSION}-universal-macos.tar.gz"
 UNIVERSAL_NAME="${APP_NAME}-v${VERSION}-universal"
 FORMULA_PATH="${ROOT_DIR}/Formula/${APP_NAME}.rb"
@@ -30,12 +31,12 @@ require "json"
 
 class OcrtoolMcp < Formula
   desc "macOS native OCR MCP server powered by the Vision framework"
-  homepage "https://github.com/ihugang/ocrtool-mcp"
-  url "https://github.com/ihugang/ocrtool-mcp/releases/download/v${VERSION}/${ARCHIVE_NAME}"
+  homepage "${RELEASE_REPOSITORY}"
+  url "${RELEASE_REPOSITORY}/releases/download/v${VERSION}/${ARCHIVE_NAME}"
   sha256 "${ARCHIVE_SHA}"
   license "MIT"
 
-  depends_on :macos
+  depends_on :macos => :monterey
 
   def install
     bin.install "${UNIVERSAL_NAME}" => "ocrtool-mcp"

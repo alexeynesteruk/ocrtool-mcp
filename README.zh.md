@@ -7,15 +7,15 @@
 ![platform](https://img.shields.io/badge/platform-macOS-blue)
 ![language](https://img.shields.io/badge/language-Swift-orange)
 ![mcp](https://img.shields.io/badge/MCP-compatible-brightgreen)
-![license](https://img.shields.io/github/license/ihugang/ocrtool-mcp)
+![license](https://img.shields.io/github/license/alexeynesteruk/ocrtool-mcp)
 
 ---
 
 ## ✨ 功能特性
 
 - ✅ 基于 macOS 原生 Vision 框架的高精度 OCR
-- ✅ 支持中文和英文混合识别
-- ✅ 提供标准 MCP 生命周期：`initialize`、`tools/list`、`tools/call`
+- ✅ 支持所选 Apple Vision 模式提供的全部 OCR 语言，默认英语，并可使用俄语
+- ✅ 同时支持旧版 MCP 生命周期和新版逐请求发现机制
 - ✅ 内置 `ocr-workflow` skill，适合更偏向 skill 的 agent 平台
 - ✅ 返回包含像素坐标的逐行文字识别结果
 - ✅ 支持多种图片输入方式（本地路径、URL、Base64）
@@ -42,10 +42,10 @@
 
 ### 方法 1：使用 Homebrew（最简单）
 
-Homebrew 的可用状态以发布流水线为准：请在 GitHub Actions 的 release workflow 完成并同步 `Formula/ocrtool-mcp.rb` 之后，再执行 Homebrew 安装或升级。
+Homebrew 的可用性取决于发布流水线。Fork 维护者可以通过 `HOMEBREW_TAP` 仓库变量配置 tap，并发布 `Formula/ocrtool-mcp.rb`。
 
 ```bash
-brew tap ihugang/ocrtool
+brew tap <owner>/<tap>
 brew install ocrtool-mcp
 ```
 
@@ -75,14 +75,14 @@ sudo mv "ocrtool-mcp-v${VERSION}-universal" /usr/local/bin/ocrtool-mcp
 ocrtool-mcp --help
 ```
 
-**或者**，你也可以直接从 [GitHub Releases](https://github.com/ihugang/ocrtool-mcp/releases) 页面下载。
+**或者**，你也可以直接从[上游 GitHub Releases](https://github.com/ihugang/ocrtool-mcp/releases) 页面下载现有的已发布二进制文件。
 
 ### 方法 3：从源码编译
 
 如果你想自己编译或参与开发：
 
 ```bash
-git clone https://github.com/ihugang/ocrtool-mcp.git
+git clone https://github.com/alexeynesteruk/ocrtool-mcp.git
 cd ocrtool-mcp
 swift build -c release
 ```
@@ -175,6 +175,33 @@ ocrtool-mcp
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 ```
 
+### 协议兼容性
+
+- MCP `2024-11-05`、`2025-06-18` 和 `2025-11-25` 使用 `initialize`、`notifications/initialized`，然后调用 `tools/list` 或 `tools/call`。
+- MCP `2026-07-28` 使用逐请求 `_meta` 字段，并可在不执行旧版初始化流程的情况下调用 `server/discover`。
+- 新版 `tools/list` 响应包含缓存提示和服务器元数据。
+- 新版 `tools/call` 响应保留文本 `content` 以兼容现有客户端，同时返回符合工具 `outputSchema` 的类型化 `structuredContent`。
+
+新版发现请求示例：
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "discover-1",
+  "method": "server/discover",
+  "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+        "name": "example-client",
+        "version": "0.1.0"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {}
+    }
+  }
+}
+```
+
 调用 OCR 工具：
 
 ```json
@@ -186,7 +213,7 @@ ocrtool-mcp
     "name": "ocr_extract_text",
     "arguments": {
       "image_path": "test.jpg",
-      "lang": "zh+en",
+      "lang": "en",
       "format": "text"
     }
   }
@@ -204,13 +231,21 @@ ocrtool-mcp
 | `image` / `image_path` | String | 本地图片路径（支持相对路径和 `~` 扩展） | `"~/Desktop/test.jpg"` |
 | `url` | String | 图片 URL 地址（自动下载） | `"https://example.com/img.jpg"` |
 | `base64` | String | Base64 编码的图片数据 | `"iVBORw0KGgo..."` |
-| `lang` | String | 识别语言，用 `+` 分隔 | `"zh+en"`（默认）<br>`"en"` |
+| `lang` | String | 识别语言，用 `+` 分隔 | `"en"`（默认）<br>`"ru"`<br>`"en+ru"`<br>`"zh+en"` |
 | `enhanced` | Boolean | 是否使用增强识别 | `true`（默认） |
 | `format` | String | 输出格式 | 见下方格式说明 |
 | `output.insertAsComment` | Boolean | 是否将结果格式化为代码注释 | `true` / `false` |
 | `output.language` | String | 代码注释的语言风格 | `"python"`, `"swift"`, `"html"` |
 
 **注意**：`image`/`image_path`、`url`、`base64` 三者必须且只能提供一个。在 MCP 调用里，这些字段位于 `params.arguments` 下。
+
+### 输入安全与语言模式
+
+- 本地文件、远程下载和 Base64 解码后的图片均限制为 50 MB。
+- 远程 URL 默认必须使用 HTTPS，并且只能解析到公网地址。每次重定向都会重新验证。
+- 如确有需要，可通过 `OCRTOOL_MCP_ALLOW_HTTP=1` 明确允许 HTTP。
+- 如确有需要，可通过 `OCRTOOL_MCP_ALLOW_PRIVATE_URLS=1` 明确允许私有、回环、链路本地和本地地址。
+- 服务器会根据所选识别模式查询 Vision 支持的语言。例如，在 Vision 快速模式不支持 `ru-RU` 的 macOS 版本上，俄语必须使用默认的精确模式。
 
 ## 文档结构
 
@@ -419,7 +454,7 @@ Hello World
     "name": "ocr_extract_text",
     "arguments": {
       "url": "https://example.com/receipt.jpg",
-      "lang": "zh+en",
+      "lang": "en",
       "format": "markdown"
     }
   }
@@ -479,9 +514,9 @@ Hello World
 
 ---
 
-## 🐍 Python 调用示例
+## 🐍 Python Stdio 示例
 
-项目包含一个实用的 Python 示例脚本 `test/python/rename_images_by_ocr.py`，演示如何使用 OCR 自动重命名桌面上的乱码图片文件。
+可执行文件通过 stdin 接收逐行 JSON-RPC 消息，因此 Python 可以初始化旧版 MCP 生命周期并直接调用 OCR 工具。
 
 ```python
 import json
@@ -512,7 +547,7 @@ def ocr_image(image_path, ocr_tool_path):
             "arguments": {
                 "image_path": image_path,
                 "format": "structured",
-                "lang": "zh+en"
+                "lang": "en"
             }
         }
     })
@@ -583,7 +618,7 @@ chmod +x .build/release/ocrtool-mcp
 .
 ├── Package.swift                      # Swift 包配置
 ├── Sources/OCRToolMCP/main.swift      # 主程序源码
-├── test/python/rename_images_by_ocr.py # Python 调用示例
+├── test/python/test_mcp_stdio.py       # 旧版和新版 stdio 生命周期测试
 ├── README.md                          # 英文文档
 ├── README.zh.md                       # 中文文档
 ├── LICENSE                            # MIT 许可证

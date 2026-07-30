@@ -28,4 +28,4 @@ The three-phase hardening implementation introduced a strict initialize-era prot
 
 ## Publishing
 
-Commit the complete three-phase hardening worktree on `feature/three-phase-hardening`, push the branch to `origin`, and open a draft pull request into `master`.
+Commit the complete three-phase hardening worktree on `feature/three-phase-hardening`, fast-forward the repository default branch `master`, and push `origin/master`.

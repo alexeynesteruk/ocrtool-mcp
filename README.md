@@ -7,15 +7,15 @@
 ![platform](https://img.shields.io/badge/platform-macOS-blue)
 ![language](https://img.shields.io/badge/language-Swift-orange)
 ![mcp](https://img.shields.io/badge/MCP-compatible-brightgreen)
-![license](https://img.shields.io/github/license/ihugang/ocrtool-mcp)
+![license](https://img.shields.io/github/license/alexeynesteruk/ocrtool-mcp)
 
 ---
 
 ## ✨ Features
 
 - ✅ Accurate OCR powered by macOS Vision Framework
-- ✅ Recognizes both Chinese and English text
-- ✅ Standard MCP lifecycle with `initialize`, `tools/list`, and `tools/call`
+- ✅ Uses every OCR language supported by the selected Apple Vision mode, with English as the default and Russian available
+- ✅ Supports legacy MCP lifecycle calls and modern per-request discovery
 - ✅ Bundled `ocr-workflow` skill for agent platforms that prefer skills over raw MCP
 - ✅ Returns line-wise OCR results with bounding boxes (in pixels)
 - ✅ Multiple image input methods (local path, URL, Base64)
@@ -42,10 +42,10 @@ In practical terms:
 
 ### Method 1: Using Homebrew (Easiest)
 
-Homebrew availability follows the release pipeline: install or upgrade with Homebrew after the GitHub Actions release workflow finishes and syncs `Formula/ocrtool-mcp.rb`.
+Homebrew availability follows the release pipeline. A fork maintainer can publish `Formula/ocrtool-mcp.rb` through a tap configured by the `HOMEBREW_TAP` repository variable.
 
 ```bash
-brew tap ihugang/ocrtool
+brew tap <owner>/<tap>
 brew install ocrtool-mcp
 ```
 
@@ -75,14 +75,14 @@ sudo mv "ocrtool-mcp-v${VERSION}-universal" /usr/local/bin/ocrtool-mcp
 ocrtool-mcp --help
 ```
 
-**Alternatively**, you can download directly from the [GitHub Releases](https://github.com/ihugang/ocrtool-mcp/releases) page.
+**Alternatively**, you can download the existing published binaries from the [upstream GitHub Releases](https://github.com/ihugang/ocrtool-mcp/releases) page.
 
 ### Method 3: Build from Source
 
 If you prefer to build from source or contribute to development:
 
 ```bash
-git clone https://github.com/ihugang/ocrtool-mcp.git
+git clone https://github.com/alexeynesteruk/ocrtool-mcp.git
 cd ocrtool-mcp
 swift build -c release
 ```
@@ -176,6 +176,33 @@ List available tools:
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 ```
 
+### Protocol Compatibility
+
+- MCP `2024-11-05`, `2025-06-18`, and `2025-11-25` use `initialize`, `notifications/initialized`, then `tools/list` or `tools/call`.
+- MCP `2026-07-28` uses per-request `_meta` fields and supports `server/discover` without the legacy initialization sequence.
+- Modern `tools/list` responses include cache hints and server metadata.
+- Modern `tools/call` responses keep text `content` for existing clients and also return typed `structuredContent` matching the tool `outputSchema`.
+
+Modern discovery example:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "discover-1",
+  "method": "server/discover",
+  "params": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+        "name": "example-client",
+        "version": "0.1.0"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {}
+    }
+  }
+}
+```
+
 Call the OCR tool:
 
 ```json
@@ -187,7 +214,7 @@ Call the OCR tool:
     "name": "ocr_extract_text",
     "arguments": {
       "image_path": "test.jpg",
-      "lang": "zh+en",
+      "lang": "en",
       "format": "text"
     }
   }
@@ -205,13 +232,21 @@ Call the OCR tool:
 | `image` / `image_path` | String | Local image path (supports relative path and `~` expansion) | `"~/Desktop/test.jpg"` |
 | `url` | String | Image URL (auto-download) | `"https://example.com/img.jpg"` |
 | `base64` | String | Base64-encoded image data | `"iVBORw0KGgo..."` |
-| `lang` | String | Recognition languages, separated by `+` | `"zh+en"` (default)<br>`"en"` |
+| `lang` | String | Recognition languages, separated by `+` | `"en"` (default)<br>`"ru"`, `"en+ru"`, `"zh+en"` |
 | `enhanced` | Boolean | Use enhanced recognition | `true` (default) |
 | `format` | String | Output format | See format options below |
 | `output.insertAsComment` | Boolean | Format result as code comments | `true` / `false` |
 | `output.language` | String | Language style for code comments | `"python"`, `"swift"`, `"html"` |
 
 **Note**: Exactly one of `image`/`image_path`, `url`, or `base64` must be provided. In MCP calls, these fields live under `params.arguments`.
+
+### Input Safety and Language Modes
+
+- Local files, downloaded images, and decoded Base64 inputs are limited to 50 MB.
+- Remote URLs must use HTTPS and resolve to public destinations by default. Every redirect is validated again.
+- HTTP can be explicitly enabled with `OCRTOOL_MCP_ALLOW_HTTP=1`.
+- Private, loopback, link-local, and local destinations can be explicitly enabled with `OCRTOOL_MCP_ALLOW_PRIVATE_URLS=1`.
+- Vision language support is checked for the selected recognition mode. For example, Russian requires the default accurate mode on macOS versions where Vision fast mode does not support `ru-RU`.
 
 ## Documentation
 
@@ -420,7 +455,7 @@ Hello World
     "name": "ocr_extract_text",
     "arguments": {
       "url": "https://example.com/receipt.jpg",
-      "lang": "zh+en",
+      "lang": "en",
       "format": "markdown"
     }
   }
@@ -480,9 +515,9 @@ Hello World
 
 ---
 
-## 🐍 Python Usage Example
+## 🐍 Python Stdio Example
 
-The project includes a practical Python example script `test/python/rename_images_by_ocr.py` that demonstrates how to use OCR to automatically rename garbled image files on the desktop.
+The executable accepts newline-delimited JSON-RPC messages over stdin, so Python can initialize the legacy MCP lifecycle and call the OCR tool directly.
 
 ```python
 import json
@@ -513,7 +548,7 @@ def ocr_image(image_path, ocr_tool_path):
             "arguments": {
                 "image_path": image_path,
                 "format": "structured",
-                "lang": "zh+en"
+                "lang": "en"
             }
         }
     })
@@ -584,7 +619,7 @@ chmod +x .build/release/ocrtool-mcp
 .
 ├── Package.swift                      # Swift package configuration
 ├── Sources/OCRToolMCP/main.swift      # Main program source
-├── test/python/rename_images_by_ocr.py # Python usage example
+├── test/python/test_mcp_stdio.py       # Legacy and modern stdio lifecycle tests
 ├── README.md                          # English documentation
 ├── README.zh.md                       # Chinese documentation
 ├── LICENSE                            # MIT License

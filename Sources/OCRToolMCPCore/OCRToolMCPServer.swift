@@ -17,6 +17,22 @@ public struct OCRLine: Codable, Equatable {
 public struct OCRResult: Codable, Equatable {
     public let lines: [OCRLine]
 
+    public var structuredContent: [String: Any] {
+        [
+            "lines": lines.map {
+                [
+                    "text": $0.text,
+                    "bbox": [
+                        "x": $0.bbox.x,
+                        "y": $0.bbox.y,
+                        "width": $0.bbox.width,
+                        "height": $0.bbox.height
+                    ]
+                ]
+            }
+        ]
+    }
+
     public var plainText: String {
         lines.map(\.text).joined(separator: "\n")
     }
@@ -65,22 +81,8 @@ public struct OCRResult: Codable, Equatable {
         case .markdown:
             return markdownTable
         case .structured:
-            let payload: [String: Any] = [
-                "lines": lines.map {
-                    [
-                        "text": $0.text,
-                        "bbox": [
-                            "x": $0.bbox.x,
-                            "y": $0.bbox.y,
-                            "width": $0.bbox.width,
-                            "height": $0.bbox.height
-                        ]
-                    ]
-                }
-            ]
-
             guard
-                let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+                let data = try? JSONSerialization.data(withJSONObject: structuredContent, options: []),
                 let string = String(data: data, encoding: .utf8)
             else {
                 return #"{"lines":[]}"#
@@ -159,15 +161,10 @@ public struct OCRToolMCPServer {
     public static let serverName = "ocrtool-mcp"
     public static let serverVersion = "1.0.6"
     public static let protocolVersion = "2024-11-05"
+    public static let legacyProtocolVersions = ["2024-11-05", "2025-06-18", "2025-11-25"]
+    public static let modernProtocolVersion = "2026-07-28"
+    public static let supportedProtocolVersions = [modernProtocolVersion] + legacyProtocolVersions.reversed()
     public static let toolName = "ocr_extract_text"
-
-    // Vision Framework supported recognition languages (macOS 12+)
-    static let supportedVisionLanguages: Set<String> = [
-        "zh-Hans", "zh-Hant", "en-US",
-        "fr-FR", "it-IT", "de-DE", "es-ES", "pt-BR",
-        "ar-SA", "ru-RU", "ko-KR", "ja-JP",
-        "uk-UA", "th-TH", "vi-VN"
-    ]
 
     private var initializeCompleted = false
     private var initializedNotificationReceived = false
@@ -202,22 +199,39 @@ public struct OCRToolMCPServer {
         let params = message["params"] as? [String: Any] ?? [:]
 
         if let method {
-            return handleRequestOrNotification(method: method, id: id, params: params)
+            let metadata = params["_meta"] as? [String: Any]
+            let hasModernVersion = metadata?["io.modelcontextprotocol/protocolVersion"] != nil
+
+            if method == "server/discover" || hasModernVersion {
+                return handleModernRequestOrNotification(method: method, id: id, params: params)
+            }
+
+            return handleLegacyRequestOrNotification(method: method, id: id, params: params)
         }
 
         return makeErrorResponse(id: id, code: -32600, message: "Invalid request: method is required.")
     }
 
-    private mutating func handleRequestOrNotification(method: String, id: Any?, params: [String: Any]) -> String? {
+    private mutating func handleLegacyRequestOrNotification(method: String, id: Any?, params: [String: Any]) -> String? {
         switch method {
         case "initialize":
             guard let id else {
                 return nil
             }
 
+            let requestedVersion = params["protocolVersion"] as? String ?? Self.protocolVersion
+            guard Self.legacyProtocolVersions.contains(requestedVersion) else {
+                return makeErrorResponse(
+                    id: id,
+                    code: -32602,
+                    message: "Unsupported legacy protocol version.",
+                    data: ["supported": Self.legacyProtocolVersions, "requested": requestedVersion]
+                )
+            }
+
             initializeCompleted = true
             let result: [String: Any] = [
-                "protocolVersion": Self.protocolVersion,
+                "protocolVersion": requestedVersion,
                 "capabilities": [
                     "tools": [
                         "listChanged": false
@@ -239,7 +253,7 @@ public struct OCRToolMCPServer {
         case "tools/call":
             guard let id else { return nil }
             guard ensureOperational(id: id) else { return currentOperationalErrorResponse(for: id) }
-            return handleToolCall(id: id, params: params)
+            return handleToolCall(id: id, params: params, modern: false)
         case "ping":
             guard let id else { return nil }
             return makeResultResponse(id: id, result: [:] as [String: Any])
@@ -256,6 +270,67 @@ public struct OCRToolMCPServer {
         }
     }
 
+    private func handleModernRequestOrNotification(method: String, id: Any?, params: [String: Any]) -> String? {
+        guard let id else { return nil }
+
+        guard let metadata = params["_meta"] as? [String: Any] else {
+            return makeErrorResponse(id: id, code: -32602, message: "Invalid params: modern requests require '_meta'.")
+        }
+
+        guard let requestedVersion = metadata["io.modelcontextprotocol/protocolVersion"] as? String else {
+            return makeErrorResponse(
+                id: id,
+                code: -32602,
+                message: "Invalid params: _meta.io.modelcontextprotocol/protocolVersion is required."
+            )
+        }
+
+        guard requestedVersion == Self.modernProtocolVersion else {
+            return makeErrorResponse(
+                id: id,
+                code: -32022,
+                message: "Unsupported protocol version",
+                data: [
+                    "supported": Self.supportedProtocolVersions,
+                    "requested": requestedVersion
+                ]
+            )
+        }
+
+        guard metadata["io.modelcontextprotocol/clientCapabilities"] is [String: Any] else {
+            return makeErrorResponse(
+                id: id,
+                code: -32602,
+                message: "Invalid params: _meta.io.modelcontextprotocol/clientCapabilities is required."
+            )
+        }
+
+        switch method {
+        case "server/discover":
+            return makeResultResponse(id: id, result: modernResult([
+                "supportedVersions": Self.supportedProtocolVersions,
+                "capabilities": serverCapabilities(),
+                "instructions": "Use ocr_extract_text for local image OCR. English is the default; use ru for accurate Russian OCR.",
+                "ttlMs": 3_600_000,
+                "cacheScope": "public"
+            ]))
+        case "tools/list":
+            return makeResultResponse(id: id, result: modernResult([
+                "tools": [toolDefinition()],
+                "ttlMs": 300_000,
+                "cacheScope": "public"
+            ]))
+        case "tools/call":
+            return handleToolCall(id: id, params: params, modern: true)
+        case "ping":
+            return makeResultResponse(id: id, result: modernResult([:]))
+        case "shutdown":
+            return makeResultResponse(id: id, result: modernResult([:]))
+        default:
+            return makeErrorResponse(id: id, code: -32601, message: "Method not found: \(method)")
+        }
+    }
+
     private func ensureOperational(id: Any) -> Bool {
         initializeCompleted && initializedNotificationReceived
     }
@@ -268,7 +343,7 @@ public struct OCRToolMCPServer {
         return makeErrorResponse(id: id, code: -32002, message: "Server not ready. Wait for initialize to complete and send 'notifications/initialized'.")
     }
 
-    private func handleToolCall(id: Any, params: [String: Any]) -> String {
+    private func handleToolCall(id: Any, params: [String: Any], modern: Bool) -> String {
         guard let name = params["name"] as? String else {
             return makeErrorResponse(id: id, code: -32602, message: "Invalid params: tool name is required.")
         }
@@ -283,8 +358,7 @@ public struct OCRToolMCPServer {
             let request = try parseOCRArguments(arguments)
             let result = try runOCR(request)
             let text = result.rendered(format: request.format, commentStyle: request.commentStyle)
-
-            return makeResultResponse(id: id, result: [
+            var responseResult: [String: Any] = [
                 "content": [
                     [
                         "type": "text",
@@ -292,9 +366,14 @@ public struct OCRToolMCPServer {
                     ]
                 ],
                 "isError": false
-            ])
+            ]
+            if modern {
+                responseResult["structuredContent"] = result.structuredContent
+                responseResult = modernResult(responseResult)
+            }
+            return makeResultResponse(id: id, result: responseResult)
         } catch let error as OCRExecutionError {
-            return makeResultResponse(id: id, result: [
+            var responseResult: [String: Any] = [
                 "content": [
                     [
                         "type": "text",
@@ -302,7 +381,11 @@ public struct OCRToolMCPServer {
                     ]
                 ],
                 "isError": true
-            ])
+            ]
+            if modern {
+                responseResult = modernResult(responseResult)
+            }
+            return makeResultResponse(id: id, result: responseResult)
         } catch {
             return makeErrorResponse(id: id, code: -32603, message: "Internal server error.", data: ["details": error.localizedDescription])
         }
@@ -332,81 +415,58 @@ public struct OCRToolMCPServer {
         let commentLanguage = stringValue(output["language"]) ?? stringValue(arguments["output.language"]) ?? "swift"
         let commentStyle = insertAsComment ? CommentStyle(language: commentLanguage) : nil
 
-        let rawLangTokens = (stringValue(arguments["lang"]) ?? "zh+en")
+        let rawLangTokens = (stringValue(arguments["lang"]) ?? "en")
             .split(separator: "+")
             .map { String($0) }
 
+        let enhanced = boolValue(arguments["enhanced"]) ?? true
+        let recognitionLevel: VNRequestTextRecognitionLevel = enhanced ? .accurate : .fast
+        let supportedLanguages = try supportedVisionLanguages(for: recognitionLevel)
+
         let langTokens = try rawLangTokens.map { token -> String in
             let normalized = normalizeVisionLanguage(token)
-            guard Self.supportedVisionLanguages.contains(normalized) else {
+            guard supportedLanguages.contains(normalized) else {
+                if recognitionLevel == .fast {
+                    let accurateLanguages = try supportedVisionLanguages(for: .accurate)
+                    if accurateLanguages.contains(normalized) {
+                        throw OCRExecutionError.invalidArguments(
+                            "Language '\(normalized)' is not supported in fast mode. Set 'enhanced' to true to use accurate mode."
+                        )
+                    }
+                }
                 throw OCRExecutionError.invalidArguments(
-                    "Unsupported language code '\(token)'. Supported values: \(Self.supportedVisionLanguages.sorted().joined(separator: ", "))."
+                    "Unsupported language code '\(token)' for the selected recognition mode. Supported values: \(supportedLanguages.sorted().joined(separator: ", "))."
                 )
             }
             return normalized
         }
 
-        let enhanced = boolValue(arguments["enhanced"]) ?? true
-
         return OCRToolArguments(
             imagePath: normalizeLocalPath(imagePath),
             url: url,
             base64: base64,
-            languageCodes: langTokens.isEmpty ? ["zh-Hans", "en-US"] : langTokens,
-            recognitionLevel: enhanced ? .accurate : .fast,
+            languageCodes: langTokens.isEmpty ? ["en-US"] : langTokens,
+            recognitionLevel: recognitionLevel,
             format: format,
             commentStyle: commentStyle
         )
     }
 
-    private static let maxDownloadBytes = 50 * 1024 * 1024  // 50 MB
-    private static let downloadTimeout: TimeInterval = 30
+    private func supportedVisionLanguages(for recognitionLevel: VNRequestTextRecognitionLevel) throws -> Set<String> {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = recognitionLevel
+
+        do {
+            return Set(try request.supportedRecognitionLanguages())
+        } catch {
+            throw OCRExecutionError.visionFailed(
+                "Failed to query Vision languages for the selected recognition mode: \(error.localizedDescription)"
+            )
+        }
+    }
 
     private func downloadImage(from remoteURL: URL) throws -> Data {
-        // file:// URLs are handled synchronously without network
-        if remoteURL.isFileURL {
-            do {
-                return try Data(contentsOf: remoteURL)
-            } catch {
-                throw OCRExecutionError.downloadFailed("Failed to read file URL: \(error.localizedDescription)")
-            }
-        }
-
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = Self.downloadTimeout
-        config.timeoutIntervalForResource = Self.downloadTimeout
-        let session = URLSession(configuration: config)
-
-        var downloadedData: Data?
-        var downloadError: Error?
-
-        let semaphore = DispatchSemaphore(value: 0)
-        let task = session.dataTask(with: remoteURL) { data, response, error in
-            defer { semaphore.signal() }
-            if let error {
-                downloadError = error
-                return
-            }
-            guard let data else {
-                downloadError = NSError(domain: "OCRToolMCP", code: 1, userInfo: [NSLocalizedDescriptionKey: "Empty response body."])
-                return
-            }
-            if data.count > Self.maxDownloadBytes {
-                downloadError = NSError(domain: "OCRToolMCP", code: 2, userInfo: [NSLocalizedDescriptionKey: "Image exceeds maximum allowed size of \(Self.maxDownloadBytes / 1024 / 1024) MB."])
-                return
-            }
-            downloadedData = data
-        }
-        task.resume()
-        semaphore.wait()
-
-        if let downloadError {
-            throw OCRExecutionError.downloadFailed("Failed to download image from URL: \(downloadError.localizedDescription)")
-        }
-        guard let data = downloadedData else {
-            throw OCRExecutionError.downloadFailed("Failed to download image from URL: no data received.")
-        }
-        return data
+        try BoundedImageDownloader(policy: OCRRuntimePolicy()).download(from: remoteURL)
     }
 
     private func runOCR(_ request: OCRToolArguments) throws -> OCRResult {
@@ -418,18 +478,39 @@ public struct OCRToolMCPServer {
                 throw OCRExecutionError.invalidArguments("Invalid 'url'.")
             }
 
-            let data = try downloadImage(from: remoteURL)
-            do {
-                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".img")
-                try data.write(to: tempURL, options: .atomic)
-                temporaryURL = tempURL
-                localImageURL = tempURL
-            } catch {
-                throw OCRExecutionError.downloadFailed("Failed to persist downloaded image: \(error.localizedDescription)")
+            if remoteURL.isFileURL {
+                localImageURL = remoteURL
+            } else {
+                let data = try downloadImage(from: remoteURL)
+                do {
+                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".img")
+                    try data.write(to: tempURL, options: .atomic)
+                    temporaryURL = tempURL
+                    localImageURL = tempURL
+                } catch {
+                    throw OCRExecutionError.downloadFailed("Failed to persist downloaded image: \(error.localizedDescription)")
+                }
             }
         } else if let base64 = request.base64 {
+            let encodedByteLimit = ((OCRRuntimePolicy.maxImageBytes + 2) / 3) * 4
+            let encodedByteCount = base64.utf8.reduce(into: 0) { count, byte in
+                switch byte {
+                case 9, 10, 13, 32:
+                    break
+                default:
+                    count += 1
+                }
+            }
+            guard encodedByteCount <= encodedByteLimit else {
+                throw OCRExecutionError.decodeFailed("Decoded image exceeds the maximum allowed size of 50 MB.")
+            }
+
             guard let data = Data(base64Encoded: base64) else {
                 throw OCRExecutionError.decodeFailed("Invalid base64 image data.")
+            }
+
+            guard data.count <= OCRRuntimePolicy.maxImageBytes else {
+                throw OCRExecutionError.decodeFailed("Decoded image exceeds the maximum allowed size of 50 MB.")
             }
 
             do {
@@ -455,6 +536,18 @@ public struct OCRToolMCPServer {
         let path = localImageURL.path
         guard FileManager.default.fileExists(atPath: path) else {
             throw OCRExecutionError.fileNotFound("Image file not found at path: \(path)")
+        }
+
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: path)
+            if let fileSize = attributes[.size] as? NSNumber,
+               fileSize.int64Value > Int64(OCRRuntimePolicy.maxImageBytes) {
+                throw OCRExecutionError.invalidArguments("Image exceeds the maximum allowed size of 50 MB.")
+            }
+        } catch let error as OCRExecutionError {
+            throw error
+        } catch {
+            throw OCRExecutionError.fileNotFound("Failed to inspect image file at path '\(path)': \(error.localizedDescription)")
         }
 
         guard
@@ -525,7 +618,8 @@ public struct OCRToolMCPServer {
                     ],
                     "lang": [
                         "type": "string",
-                        "description": "OCR languages separated by '+'. Aliases: zh=zh-Hans, zh-tw=zh-Hant, en=en-US. Supported: zh-Hans, zh-Hant, en-US, fr-FR, it-IT, de-DE, es-ES, pt-BR, ar-SA, ru-RU, ko-KR, ja-JP, uk-UA, th-TH, vi-VN. Default: zh+en."
+                        "default": "en",
+                        "description": "OCR languages separated by '+'. Common aliases include en=en-US, ru=ru-RU, zh=zh-Hans, and zh-tw=zh-Hant. Default: en."
                     ],
                     "enhanced": [
                         "type": "boolean",
@@ -551,14 +645,77 @@ public struct OCRToolMCPServer {
                         ]
                     ]
                 ],
-                "anyOf": [
+                "oneOf": [
                     ["required": ["image_path"]],
                     ["required": ["image"]],
                     ["required": ["url"]],
                     ["required": ["base64"]]
                 ]
+            ],
+            "outputSchema": ocrOutputSchema(),
+            "annotations": [
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": true
             ]
         ]
+    }
+
+    private func ocrOutputSchema() -> [String: Any] {
+        [
+            "type": "object",
+            "properties": [
+                "lines": [
+                    "type": "array",
+                    "items": [
+                        "type": "object",
+                        "properties": [
+                            "text": ["type": "string"],
+                            "bbox": [
+                                "type": "object",
+                                "properties": [
+                                    "x": ["type": "number"],
+                                    "y": ["type": "number"],
+                                    "width": ["type": "number"],
+                                    "height": ["type": "number"]
+                                ],
+                                "required": ["x", "y", "width", "height"],
+                                "additionalProperties": false
+                            ]
+                        ],
+                        "required": ["text", "bbox"],
+                        "additionalProperties": false
+                    ]
+                ]
+            ],
+            "required": ["lines"],
+            "additionalProperties": false
+        ]
+    }
+
+    private func serverCapabilities() -> [String: Any] {
+        [
+            "tools": [
+                "listChanged": false
+            ]
+        ]
+    }
+
+    private func serverMetadata() -> [String: Any] {
+        [
+            "io.modelcontextprotocol/serverInfo": [
+                "name": Self.serverName,
+                "version": Self.serverVersion
+            ]
+        ]
+    }
+
+    private func modernResult(_ values: [String: Any]) -> [String: Any] {
+        var result = values
+        result["resultType"] = "complete"
+        result["_meta"] = serverMetadata()
+        return result
     }
 
     private func makeResultResponse(id: Any, result: Any) -> String {
