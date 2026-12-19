@@ -20,7 +20,7 @@
 - ✅ Returns line-wise OCR results with bounding boxes (in pixels)
 - ✅ Multiple image input methods (local path, URL, Base64)
 - ✅ Flexible output formats (plain text, Markdown table, JSON, code comments)
-- ✅ Lightweight, fast, and fully offline
+- ✅ Offline recognition for local files and Base64 images. Remote URLs require a network connection.
 - ✅ Open source free software
 
 ---
@@ -242,7 +242,7 @@ Call the OCR tool:
 
 ### Input Safety and Language Modes
 
-- Local files, downloaded images, and decoded Base64 inputs are limited to 50 MB.
+- Local files, downloaded images, and decoded Base64 inputs are limited to 50 MiB each.
 - Remote URLs must use HTTPS and resolve to public destinations by default. Every redirect is validated again.
 - HTTP can be explicitly enabled with `OCRTOOL_MCP_ALLOW_HTTP=1`.
 - Private, loopback, link-local, and local destinations can be explicitly enabled with `OCRTOOL_MCP_ALLOW_PRIVATE_URLS=1`.
