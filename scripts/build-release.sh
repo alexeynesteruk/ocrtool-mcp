@@ -90,7 +90,7 @@ file "$BINARY_PATH"
 lipo -info "$BINARY_PATH"
 
 SIGNING_PERFORMED="false"
-if [[ -n "$SIGN_IDENTITY" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$SIGN_IDENTITY"; then
+if [[ -n "$SIGN_IDENTITY" ]] && grep -Fq "$SIGN_IDENTITY" < <(security find-identity -v -p codesigning 2>/dev/null); then
   echo "Signing binary with identity: $SIGN_IDENTITY"
   codesign --sign "$SIGN_IDENTITY" \
     --options runtime \
@@ -122,7 +122,7 @@ if [[ "$NOTARIZE_MODE" != "never" ]]; then
 
   PROFILE_AVAILABLE="false"
   ENV_CREDENTIALS_AVAILABLE="false"
-  if [[ -n "$KEYCHAIN_PROFILE" ]] && xcrun notarytool list-profiles 2>/dev/null | grep -Fq "$KEYCHAIN_PROFILE"; then
+  if [[ -n "$KEYCHAIN_PROFILE" ]] && grep -Fq "$KEYCHAIN_PROFILE" < <(xcrun notarytool list-profiles 2>/dev/null); then
     PROFILE_AVAILABLE="true"
   fi
   if [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_PASSWORD" ]]; then

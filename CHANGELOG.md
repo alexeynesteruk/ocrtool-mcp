@@ -91,6 +91,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Troubleshooting guidance now explains how to identify and replace the legacy v1.0.0 binary.
 - CI and release workflows now select the latest stable Xcode available on the hosted runner.
 
+### Fixed
+- `scripts/build-release.sh` feeds `grep -Fq` from process substitution so ShellCheck SC2337 no longer fails the shell script check.
+
 [1.0.3]: https://github.com/ihugang/ocrtool-mcp/releases/tag/v1.0.3
 [1.0.4]: https://github.com/ihugang/ocrtool-mcp/releases/tag/v1.0.4
 [1.0.5]: https://github.com/ihugang/ocrtool-mcp/releases/tag/v1.0.5
